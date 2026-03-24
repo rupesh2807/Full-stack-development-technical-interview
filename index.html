@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Full Stack Development Technical Interview</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+</head>
+<body>
+    <div class="container">
+        <h1>Full Stack Development Technical Interview</h1>
+        <div id="user-profile">
+            <h2>User Profile</h2>
+            <input type="text" id="name" placeholder="Your Name">
+            <input type="text" id="skills" placeholder="Your Skills (comma separated)">
+            <button onclick="saveProfile()">Save Profile</button>
+        </div>
+        <div id="questions">
+            <h2>Interview Questions</h2>
+            <div id="question-list"></div>
+            <button onclick="nextQuestion()">Next Question</button>
+            <button onclick="submitAnswer()">Submit Answer</button>
+        </div>
+        <div id="recommendations">
+            <h2>ML Recommendations</h2>
+            <div id="rec-list"></div>
+            <button onclick="generateRecommendations()">Get Recommendations</button>
+        </div>
+        <div id="score">
+            <h2>Your Score: <span id="score-value">0</span>/<span id="total-questions">0</span></h2>
+        </div>
+    </div>
+
+    <script>
+        // Local Database using IndexedDB
+        let db;
+        const dbName = "InterviewDB";
+        const dbVersion = 1;
+
+        function initDB() {
+            const request = indexedDB.open(dbName, dbVersion);
+            request.onerror = () => console.error("Database error");
+            request.onsuccess = (event) => {
+                db = event.target.result;
+            };
+            request.onupgradeneeded = (event) => {
+                db = event.target.result;
+                db.createObjectStore("profiles", { keyPath: "id", autoIncrement: true });
+                db.createObjectStore("questions", { keyPath: "id" });
+                db.createObjectStore("answers", { keyPath: "id", autoIncrement: true });
+                db.createObjectStore("recommendations", { keyPath: "id", autoIncrement: true });
+            };
+        }
+
+        // Sample full-stack questions
+        const questions = [
+            { id: 1, text: "Explain the difference between SQL and NoSQL databases.", category: "database" },
+            { id: 2, text: "What is REST API? Explain HTTP methods.", category: "api" },
+            { id: 3, text: "How does React handle state management?", category: "frontend" },
+            { id: 4, text: "What is Docker and its use in deployment?", category: "devops" },
+            { id: 5, text: "Explain JWT authentication.", category: "backend" },
+            // Add more questions...
+        ];
+
+        let currentQuestionIndex = 0;
+        let userSkills = [];
+        let model; // ML model
+
+        // Load model for recommendations (simple TF.js model)
+        async function loadModel() {
+            // Simple neural network for skill-based recommendation
+            model = tf.sequential({
+                layers: [
+                    tf.layers.dense({ units: 10, activation: 'relu', inputShape: [5] }), // 5 skill categories
+                    tf.layers.dense({ units: questions.length, activation: 'softmax' })
+                ]
+            });
+            model.compile({ optimizer: 'adam', loss: 'categoricalCrossentropy' });
+            // Dummy training data for demo
+            const xs = tf.randomNormal([100, 5]);
+            const ys = tf.randomNormal([100, questions.length]);
+            await model.fit(xs, ys, { epochs: 10 });
+        }
+
+        function saveProfile() {
+            const name = document.getElementById('name').value;
+            const skillsInput = document.getElementById('skills').value.split(',');
+            userSkills = skillsInput.map(s => s.trim().toLowerCase());
+            
+            const transaction = db.transaction(['profiles'], 'readwrite');
+            const store = transaction.objectStore('profiles');
+            store.put({ name, skills: userSkills, id: 1 });
+            
+            alert('Profile saved!');
+            loadQuestions();
+        }
+
+        function loadQuestions() {
+            const transaction = db.transaction(['questions'], 'readwrite');
+            const store = transaction.objectStore('questions');
+            questions.forEach(q => store.put(q));
+            displayQuestion();
+        }
+
+        function displayQuestion() {
+            if (currentQuestionIndex >= questions.length) {
+                document.getElementById('question-list').innerHTML = '<p>Interview complete!</p>';
+                return;
+            }
+            const q = questions[currentQuestionIndex];
+            document.getElementById('question-list').innerHTML = `<p><strong>Q${currentQuestionIndex + 1}:</strong> ${q.text}</p><textarea id="answer" rows="4" cols="50"></textarea>`;
+        }
+
+        function nextQuestion() {
+            currentQuestionIndex++;
+            displayQuestion();
+        }
+
+        function submitAnswer() {
+            const answer = document.getElementById('answer').value;
+            const transaction = db.transaction(['answers'], 'readwrite');
+            const store = transaction.objectStore('answers');
+            store.put({ questionId: questions[currentQuestionIndex].id, answer, score: Math.random() * 10 });
+            // Simulate score update
+            document.getElementById('score-value').textContent = Math.floor(Math.random() * 50);
+            document.getElementById('total-questions').textContent = questions.length;
+        }
+
+        async function generateRecommendations() {
+            await loadModel();
+            // Dummy skill vector (database, api, frontend, devops, backend)
+            const skillVector = tf.tensor2d([userSkills.includes('database') ? 1 : 0, 
+                                           userSkills.includes('api') ? 1 : 0,
+                                           userSkills.includes('react') ? 1 : 0,
+                                           userSkills.includes('docker') ? 1 : 0,
+                                           userSkills.includes('auth') ? 1 : 0], [1, 5]);
+            const predictions = model.predict(skillVector);
+            const recs = await predictions.data();
+            
+            let recList = '';
+            recs.forEach((score, index) => {
+                if (score > 0.1) {
+                    recList += `<p>Recommended Question: ${questions[index].text} (Score: ${(score*100).toFixed(1)}%)</p>`;
+                }
+            });
+            document.getElementById('rec-list').innerHTML = recList;
+        }
+
+        // CSS Styles
+        const style = document.createElement('style');
+        style.textContent = `
+            body { font-family: Arial, sans-serif; margin: 0; padding: 20px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; }
+            .container { max-width: 800px; margin: 0 auto; background: rgba(255,255,255,0.1); padding: 30px; border-radius: 15px; backdrop-filter: blur(10px); }
+            h1, h2 { text-align: center; }
+            input, textarea, button { width: 100%; padding: 10px; margin: 10px 0; border: none; border-radius: 5px; font-size: 16px; }
+            button { background: #ff6b6b; color: white; cursor: pointer; transition: background 0.3s; }
+            button:hover { background: #ff5252; }
+            #score { text-align: center; font-size: 24px; margin-top: 20px; }
+        `;
+        document.head.appendChild(style);
+
+        // Initialize
+        initDB();
+    </script>
+</body>
+</html>
